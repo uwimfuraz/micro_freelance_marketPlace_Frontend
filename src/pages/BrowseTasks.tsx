@@ -1,373 +1,242 @@
-/* eslint-disable import/no-unresolved */
-import React, { useEffect, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import { Search as SearchIcon, SlidersHorizontal, Grid, List } from 'lucide-react';
-import TaskCard from '../components/Tasks/TaskCard';
-import { RootState } from '../store';
-import { fetchTasksAsync, setFilters } from '../store/slices/tasksSlice';
-import { SearchFilters, TaskCategory } from '../types';
-import { getCategories, getPopularSkills } from '../services/tasksAPI';
-import { 
+// frontend/src/pages/BrowseTasks.tsx
+import React, { useEffect, useState, useMemo } from 'react';
+import { useAppDispatch, useAppSelector } from '../store';
+import { Search as SearchIcon, SlidersHorizontal, Grid, List, Briefcase as BriefcaseIcon } from 'lucide-react';
+import {
   Box,
-  Paper,
   TextField,
   Button,
   Chip,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   ToggleButtonGroup,
   ToggleButton,
   InputAdornment,
   Typography,
+  Drawer,
+  Alert,
+  Pagination,
+  Grid as MuiGrid,
+  Skeleton,
+  useTheme,
+  useMediaQuery,
 } from '@mui/material';
-// Removed SelectChangeEvent typing to avoid extra module type dependency
+import type { SelectChangeEvent } from '@mui/material/Select';
+
+import TaskCard from '../components/Tasks/TaskCard';
+import TaskFilters from '../components/Tasks/TaskFilters';
+import { fetchTasksAsync } from '../store/slices/tasksSlice';
+import { SearchFilters, TaskCategory } from '../types';
+import { getCategories } from '../services/tasksAPI';
+import { useDebounce } from '../hooks/useDebounce';
+import { CardContent } from '@mui/material';
+import { Card } from '@mui/material';
+import { Divider } from '@mui/material';
+import { Paper } from '@mui/material';
 
 const BrowseTasks: React.FC = () => {
-  const dispatch = useDispatch();
-  const { tasks, isLoading, pagination, filters } = useSelector((state: RootState) => state.tasks);
+  const dispatch = useAppDispatch();
+  const { tasks, isLoading, error, totalPages } = useAppSelector((state) => state.tasks);
   
-  const [showFilters, setShowFilters] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  // Local state for filter controls
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [categories, setCategories] = useState<TaskCategory[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
+  const [budgetRange, setBudgetRange] = useState<[number, number]>([0,1000000000]);
+  const [deadline, setDeadline] = useState<'week' | 'month' | 'three_months' | ''>('');
+  
+  // UI state
+  const [page, setPage] = useState(1);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [localFilters, setLocalFilters] = useState<SearchFilters>(filters);
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  
+  const debouncedSearchTerm = useDebounce(searchTerm, 500);
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
-  const categories = getCategories();
-  const popularSkills = getPopularSkills();
-
+  // Fetch static data (categories) once on component mount
   useEffect(() => {
-    dispatch(fetchTasksAsync({ page: 1, filters }) as any);
-  }, [dispatch, filters]);
-
-  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    // In a real app, you'd include search query in filters
-    console.log('Searching for:', searchQuery);
-  };
-
-  const handleApplyFilters = () => {
-    dispatch(setFilters(localFilters));
-    setShowFilters(false);
-  };
-
-  const handleClearFilters = () => {
-    const emptyFilters = {};
-    setLocalFilters(emptyFilters);
-    dispatch(setFilters(emptyFilters));
-  };
-
-  const getCategoryLabel = (category: string) => {
-    const labels = {
-      web_development: 'Web Development',
-      mobile_development: 'Mobile Development',
-      design: 'Design',
-      writing: 'Writing',
-      marketing: 'Marketing',
-      data_entry: 'Data Entry',
-      virtual_assistant: 'Virtual Assistant',
-      translation: 'Translation',
-      video_editing: 'Video Editing',
-      other: 'Other',
+    const loadFilterOptions = async () => {
+      try {
+        const categoriesData = await getCategories();
+        setCategories(categoriesData);
+      } catch (err) {
+        console.error('Error loading filter options:', err);
+      }
     };
-    return labels[category as keyof typeof labels] || 'Other';
+    loadFilterOptions();
+  }, []);
+  
+  // The main effect to fetch tasks whenever a filter or page changes
+  useEffect(() => {
+    const filters: SearchFilters = {
+      category: categories.find(c => c.id === selectedCategory),
+      skills: selectedSkills.length > 0 ? selectedSkills : undefined,
+      deadline: deadline || undefined,
+      budget: { min: budgetRange[0], max: budgetRange[1] },
+      searchTerm: debouncedSearchTerm || undefined,
+    };
+    dispatch(fetchTasksAsync({ page, filters }));
+  }, [selectedCategory, selectedSkills, deadline, budgetRange, dispatch, categories, page, debouncedSearchTerm]);
+  
+  // Memoize active filters for display
+  const activeFilters = useMemo(() => {
+    const filters = [];
+    if (selectedCategory) {
+        const category = categories.find(c => c.id === selectedCategory);
+        if (category) filters.push({ type: 'category', label: `Category: ${category.name}`, value: selectedCategory });
+    }
+    selectedSkills.forEach(skill => filters.push({ type: 'skill', label: skill, value: skill }));
+    return filters;
+  }, [selectedCategory, selectedSkills, categories]);
+  
+  // Handlers for filter changes
+  const resetFilters = () => {
+    setSelectedCategory('');
+    setSelectedSkills([]);
+    setBudgetRange([0, 10000]);
+    setDeadline('');
+    setSearchTerm('');
+    setPage(1);
   };
 
-  const activeFilterCount = Object.keys(filters).filter(key => {
-    const value = filters[key as keyof SearchFilters];
-    if (Array.isArray(value)) return value.length > 0;
-    if (typeof value === 'object' && value !== null) return true;
-    return Boolean(value);
-  }).length;
+  const handleRemoveFilter = (filter: { type: string, value: string }) => {
+    if (filter.type === 'category') {
+        setSelectedCategory('');
+    }
+    if (filter.type === 'skill') {
+        setSelectedSkills(prev => prev.filter(s => s !== filter.value));
+    }
+    setPage(1);
+  };
+  
+  const handlePageChange = (_: React.ChangeEvent<unknown>, value: number) => {
+    setPage(value);
+  };
+
+  const filterProps = {
+    categories,
+    selectedCategory,
+    onCategoryChange: (e: SelectChangeEvent<string>) => { setPage(1); setSelectedCategory(e.target.value); },
+    budgetRange,
+    onBudgetChange: (_: Event, value: number | number[]) => setBudgetRange(value as [number, number]),
+    deadline,
+    onDeadlineChange: (e: SelectChangeEvent<string>) => { setPage(1); setDeadline(e.target.value as any); },
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Browse Tasks</h1>
-        <p className="text-gray-600 mt-1">
-          Find projects that match your skills and interests
-        </p>
-      </div>
+    <Box sx={{ p: 3 }}>
+      <MuiGrid container spacing={4}>
+        {/* ENHANCEMENT: Persistent Filter Sidebar on Desktop */}
+        {isDesktop && (
+          <MuiGrid item md={3}>
+            <Paper sx={{ p: 2, position: 'sticky', top: '20px', borderRadius: 3 }}>
+              <TaskFilters {...filterProps} />
+            </Paper>
+          </MuiGrid>
+        )}
 
-      {/* Search and Filters */}
-      <Paper elevation={0} sx={{ p: 3 }}>
-        <Box component="form" onSubmit={handleSearch} sx={{ display: 'flex', gap: 2, mb: 2 }}>
-          <TextField
-            fullWidth
-            placeholder="Search tasks, skills, or keywords..."
-            value={searchQuery}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon size={18} />
-                </InputAdornment>
-              ),
-            }}
-          />
-          <Button type="submit" variant="contained" color="primary">
-            Search
-          </Button>
-        </Box>
+        <MuiGrid item xs={12} md={9}>
+          <Typography variant="h4" gutterBottom sx={{ fontWeight: 'bold' }}>
+            Browse Tasks
+          </Typography>
+          <Typography variant="subtitle1" color="text.secondary" gutterBottom>
+            Find projects that match your skills and interests.
+          </Typography>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Button onClick={() => setShowFilters(!showFilters)} startIcon={<SlidersHorizontal size={16} />}>
-              Filters
-            </Button>
-            {activeFilterCount > 0 && (
-              <Chip label={activeFilterCount} color="primary" size="small" />
-            )}
-            {activeFilterCount > 0 && (
-              <Button onClick={handleClearFilters} size="small">
-                Clear all filters
+          <Box sx={{ display: 'flex', gap: 2, my: 3, flexWrap: 'wrap' }}>
+            <TextField
+              fullWidth
+              sx={{ flexGrow: 1, minWidth: '200px' }}
+              placeholder="Search by keyword (e.g., 'React developer')"
+              InputProps={{
+                startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment>,
+              }}
+              value={searchTerm}
+              onChange={(e : any) => setSearchTerm(e.target.value)}
+            />
+            {!isDesktop && (
+              <Button variant="outlined" color="primary" onClick={() => setIsFilterDrawerOpen(true)} startIcon={<SlidersHorizontal />}>
+                Filters
               </Button>
             )}
-          </Box>
-
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Typography variant="body2" color="text.secondary">View:</Typography>
-            <ToggleButtonGroup
-              size="small"
-              exclusive
-              value={viewMode}
-              onChange={(_: React.MouseEvent<HTMLElement>, val: 'grid' | 'list' | null) => val && setViewMode(val)}
-            >
-              <ToggleButton value="grid"><Grid className="h-4 w-4" /></ToggleButton>
-              <ToggleButton value="list"><List className="h-4 w-4" /></ToggleButton>
+            <ToggleButtonGroup value={viewMode} exclusive onChange={(_ : any, newMode: any ) => newMode && setViewMode(newMode)}>
+              <ToggleButton value="grid"><Grid /></ToggleButton>
+              <ToggleButton value="list"><List /></ToggleButton>
             </ToggleButtonGroup>
           </Box>
-        </Box>
-
-        {/* Filters Panel */}
-        {showFilters && (
-          <Box sx={{ mt: 2, p: 2, bgcolor: 'background.default', borderRadius: 2 }}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 2 }}>
-              {/* Category Filter */}
-              <FormControl fullWidth>
-                <InputLabel id="category-label">Category</InputLabel>
-                <Select
-                  labelId="category-label"
-                  label="Category"
-                  value={localFilters.category || ''}
-                  onChange={(e: any) =>
-                    setLocalFilters({
-                      ...localFilters,
-                      category: (e.target.value as TaskCategory) || undefined,
-                    })
-                  }
-                >
-                  <MenuItem value="">All Categories</MenuItem>
-                  {categories.map((category) => (
-                    <MenuItem key={category} value={category}>
-                      {getCategoryLabel(category)}
-                    </MenuItem>
+          
+          {/* ENHANCEMENT: Active Filters Display */}
+          {activeFilters.length > 0 && (
+              <Box sx={{ display: 'flex', gap: 1, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 'medium' }}>Active Filters:</Typography>
+                  {activeFilters.map(filter => (
+                      <Chip key={filter.value} label={filter.label} onDelete={() => handleRemoveFilter(filter)} />
                   ))}
-                </Select>
-              </FormControl>
-
-              {/* Budget Filter */}
-              <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>Budget Range</Typography>
-                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
-                  <TextField
-                    type="number"
-                    label="Min"
-                    value={localFilters.budget?.min || ''}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setLocalFilters({
-                        ...localFilters,
-                        budget: {
-                          ...localFilters.budget,
-                          min: Number(e.target.value) || 0,
-                          max: localFilters.budget?.max || 10000,
-                        },
-                      })
-                    }
-                  />
-                  <TextField
-                    type="number"
-                    label="Max"
-                    value={localFilters.budget?.max || ''}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                      setLocalFilters({
-                        ...localFilters,
-                        budget: {
-                          min: localFilters.budget?.min || 0,
-                          max: Number(e.target.value) || 10000,
-                        },
-                      })
-                    }
-                  />
-                </Box>
+                  <Button size="small" onClick={resetFilters}>Clear All</Button>
               </Box>
+          )}
 
-              {/* Deadline Filter */}
-              <FormControl fullWidth>
-                <InputLabel id="deadline-label">Deadline</InputLabel>
-                <Select
-                  labelId="deadline-label"
-                  label="Deadline"
-                  value={localFilters.deadline || ''}
-                  onChange={(e: any) =>
-                    setLocalFilters({
-                      ...localFilters,
-                      deadline: (e.target.value as 'week' | 'month' | 'three_months') || undefined,
-                    })
-                  }
-                >
-                  <MenuItem value="">Any Deadline</MenuItem>
-                  <MenuItem value="week">Within a week</MenuItem>
-                  <MenuItem value="month">Within a month</MenuItem>
-                  <MenuItem value="three_months">Within 3 months</MenuItem>
-                </Select>
-              </FormControl>
+          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-              {/* Sort By */}
-              <FormControl fullWidth>
-                <InputLabel id="sortby-label">Sort By</InputLabel>
-                <Select
-                  labelId="sortby-label"
-                  label="Sort By"
-                  value={localFilters.sortBy || ''}
-                  onChange={(e: any) =>
-                    setLocalFilters({
-                      ...localFilters,
-                      sortBy: (e.target.value as 'newest' | 'budget_high' | 'budget_low' | 'deadline') || undefined,
-                    })
-                  }
-                >
-                  <MenuItem value="">Default</MenuItem>
-                  <MenuItem value="newest">Newest First</MenuItem>
-                  <MenuItem value="budget_high">Highest Budget</MenuItem>
-                  <MenuItem value="budget_low">Lowest Budget</MenuItem>
-                  <MenuItem value="deadline">Deadline</MenuItem>
-                </Select>
-              </FormControl>
+          {isLoading ? (
+            // ENHANCEMENT: Skeleton Loading
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: '1fr 1fr 1fr' }, gap: 3 }}>
+              {Array.from(new Array(6)).map((_, index) => (
+                <Card key={index} sx={{ borderRadius: 3 }}>
+                  <CardContent sx={{ p: 3 }}>
+                    <Skeleton variant="text" width="40%" sx={{ mb: 1 }}/>
+                    <Skeleton variant="text" height={40} />
+                    <Skeleton variant="rectangular" height={60} sx={{ my: 2 }} />
+                    <Skeleton variant="text" width="80%" />
+                    <Divider sx={{ my: 2 }} />
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <Skeleton variant="text" width="30%" />
+                        <Skeleton variant="circular" width={24} height={24} />
+                    </Box>
+                  </CardContent>
+                </Card>
+              ))}
             </Box>
-
-            {/* Skills Filter */}
-            <Box sx={{ mt: 2 }}>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>Skills</Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {popularSkills.slice(0, 15).map((skill) => {
-                  const selected = localFilters.skills?.includes(skill) || false;
-                  return (
-                    <Chip
-                      key={skill}
-                      label={skill}
-                      color={selected ? 'primary' : 'default'}
-                      variant={selected ? 'filled' : 'outlined'}
-                      onClick={() => {
-                        const currentSkills = localFilters.skills || [];
-                        if (!selected) {
-                          setLocalFilters({ ...localFilters, skills: [...currentSkills, skill] });
-                        } else {
-                          setLocalFilters({ ...localFilters, skills: currentSkills.filter((s) => s !== skill) });
-                        }
-                      }}
-                      size="small"
-                    />
-                  );
-                })}
-              </Box>
+          ) : tasks.length > 0 ? (
+            <Box sx={{ display: viewMode === 'grid' ? 'grid' : 'flex', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: '1fr 1fr 1fr' }, gap: 3, flexDirection: viewMode === 'list' ? 'column' : undefined }}>
+              {tasks.map((task) => (
+                <TaskCard key={task.id} task={task} view={viewMode} />
+              ))}
             </Box>
-
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1.5, mt: 2 }}>
-              <Button onClick={() => setShowFilters(false)}>Cancel</Button>
-              <Button onClick={handleApplyFilters} variant="contained">Apply Filters</Button>
+          ) : (
+            // ENHANCEMENT: Improved "No Results" State
+            <Box sx={{ textAlign: 'center', py: 8 }}>
+                <BriefcaseIcon size={64} className="text-gray-400 mx-auto mb-4" />
+                <Typography variant="h6" color="text.secondary">No tasks found matching your criteria.</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Try adjusting or clearing your search filters.</Typography>
+                <Button variant="outlined" onClick={resetFilters}>Clear All Filters</Button>
             </Box>
-          </Box>
-        )}
-      </Paper>
+          )}
 
-      {/* Results */}
-      <div className="flex justify-between items-center">
-        <p className="text-gray-600">
-          {pagination.totalItems} tasks found
-        </p>
-      </div>
+          {totalPages > 1 && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
+              <Pagination count={totalPages} page={page} onChange={handlePageChange} color="primary" />
+            </Box>
+          )}
 
-      {/* Tasks Grid/List */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[...Array(6)].map((_, i) => (
-            <div key={i} className="bg-white rounded-lg border border-gray-200 p-6">
-              <div className="animate-pulse">
-                <div className="h-4 bg-gray-200 rounded w-1/4 mb-2"></div>
-                <div className="h-6 bg-gray-200 rounded w-3/4 mb-3"></div>
-                <div className="h-4 bg-gray-200 rounded w-full mb-2"></div>
-                <div className="h-4 bg-gray-200 rounded w-2/3 mb-4"></div>
-                <div className="flex space-x-2 mb-4">
-                  <div className="h-6 bg-gray-200 rounded w-16"></div>
-                  <div className="h-6 bg-gray-200 rounded w-20"></div>
-                </div>
-                <div className="h-4 bg-gray-200 rounded w-1/2"></div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className={`${
-          viewMode === 'grid' 
-            ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6' 
-            : 'space-y-4'
-        }`}>
-          {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} />
-          ))}
-        </div>
-      )}
+        </MuiGrid>
+      </MuiGrid>
 
-      {/* Empty State */}
-      {!isLoading && tasks.length === 0 && (
-        <div className="text-center py-12">
-          <SearchIcon className="mx-auto h-12 w-12 text-gray-400" />
-          <h3 className="mt-2 text-sm font-medium text-gray-900">No tasks found</h3>
-          <p className="mt-1 text-sm text-gray-500">
-            Try adjusting your search criteria or clearing the filters.
-          </p>
-        </div>
-      )}
-
-      {/* Pagination */}
-      {pagination.totalPages > 1 && (
-        <div className="flex items-center justify-center space-x-2">
-          <button
-            disabled={pagination.currentPage === 1}
-            onClick={() => dispatch(fetchTasksAsync({ page: pagination.currentPage - 1, filters }) as any)}
-            className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Previous
-          </button>
-          
-          {[...Array(Math.min(5, pagination.totalPages))].map((_, i) => {
-            const page = i + 1;
-            const isActive = page === pagination.currentPage;
-            
-            return (
-              <Button
-                key={page}
-                onClick={() => dispatch(fetchTasksAsync({ page, filters }) as any)}
-                variant={isActive ? 'contained' : 'text'}
-                size="small"
-              >
-                {page}
-              </Button>
-            );
-          })}
-          
-          <button
-            disabled={pagination.currentPage === pagination.totalPages}
-            onClick={() => dispatch(fetchTasksAsync({ page: pagination.currentPage + 1, filters }) as any)}
-            className="px-3 py-2 text-sm text-gray-500 hover:text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Next
-          </button>
-        </div>
-      )}
-    </div>
+      {/* Filter Drawer for Mobile */}
+      <Drawer
+        anchor="right"
+        open={isFilterDrawerOpen && !isDesktop}
+        onClose={() => setIsFilterDrawerOpen(false)}
+        PaperProps={{ sx: { width: 300 } }}
+      >
+        <Box sx={{ p: 3 }}>
+            <TaskFilters {...filterProps} />
+            <Button onClick={() => setIsFilterDrawerOpen(false)} variant="contained" fullWidth sx={{ mt: 3 }}>
+                Show Results
+            </Button>
+        </Box>
+      </Drawer>
+    </Box>
   );
 };
 

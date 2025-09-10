@@ -1,51 +1,56 @@
-import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
+// frontend/src/store/slices/milestonesSlice.ts
+import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { Milestone } from '../../types';
-import * as milestonesAPI from '../../services/milestonesAPI';
+import { milestonesAPI } from '../../services/milestonesAPI';
 
 interface MilestonesState {
-  milestones: Milestone[];
+  items: Milestone[];
   isLoading: boolean;
   error: string | null;
 }
 
 const initialState: MilestonesState = {
-  milestones: [],
+  items: [],
   isLoading: false,
   error: null,
 };
 
-export const fetchTaskMilestonesAsync = createAsyncThunk(
-  'milestones/fetchTaskMilestones',
-  async (taskId: string) => {
-    return await milestonesAPI.getTaskMilestones(taskId);
+// --- Async Thunks ---
+
+export const getMilestonesAsync = createAsyncThunk(
+  'milestones/getMilestones',
+  async (taskId: string, { rejectWithValue }) => {
+    try {
+      return await milestonesAPI.getMilestones(taskId);
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to fetch milestones');
+    }
   }
 );
 
 export const createMilestoneAsync = createAsyncThunk(
   'milestones/createMilestone',
-  async (milestoneData: Omit<Milestone, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => {
-    return await milestonesAPI.createMilestone(milestoneData);
+  async (
+    { taskId, milestoneData }: { taskId: string; milestoneData: { title: string; description: string; amount: number; dueDate: string | null; } },
+    { rejectWithValue }
+  ) => {
+    try {
+      return await milestonesAPI.createMilestone(taskId, milestoneData);
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to create milestone');
+    }
   }
 );
 
 export const updateMilestoneStatusAsync = createAsyncThunk(
-  'milestones/updateMilestoneStatus',
-  async ({ milestoneId, status, feedback }: { 
-    milestoneId: string; 
-    status: 'approved' | 'revision_requested'; 
-    feedback?: string; 
-  }) => {
-    return await milestonesAPI.updateMilestoneStatus(milestoneId, status, feedback);
-  }
-);
-
-export const submitMilestoneAsync = createAsyncThunk(
-  'milestones/submitMilestone',
-  async ({ milestoneId, deliverables }: { 
-    milestoneId: string; 
-    deliverables: string[]; 
-  }) => {
-    return await milestonesAPI.submitMilestone(milestoneId, deliverables);
+  'milestones/updateStatus',
+  async ({ milestoneId, status }: { milestoneId: string; status: Milestone['status'] }, { rejectWithValue }) => {
+    try {
+      // Note: We use the dedicated 'updateStatus' API endpoint now
+      return await milestonesAPI.updateStatus(milestoneId, status);
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to update milestone status');
+    }
   }
 );
 
@@ -55,34 +60,45 @@ const milestonesSlice = createSlice({
   reducers: {},
   extraReducers: (builder) => {
     builder
-      .addCase(fetchTaskMilestonesAsync.pending, (state) => {
+      // GET Milestones
+      .addCase(getMilestonesAsync.pending, (state) => {
         state.isLoading = true;
         state.error = null;
       })
-      .addCase(fetchTaskMilestonesAsync.fulfilled, (state, action) => {
+      .addCase(getMilestonesAsync.fulfilled, (state, action: PayloadAction<Milestone[]>) => {
         state.isLoading = false;
-        state.milestones = action.payload;
+        state.items = action.payload;
       })
-      .addCase(fetchTaskMilestonesAsync.rejected, (state, action) => {
+      .addCase(getMilestonesAsync.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to fetch milestones';
+        state.error = action.payload as string;
       })
-      .addCase(createMilestoneAsync.fulfilled, (state, action) => {
-        state.milestones.push(action.payload);
+      
+      // CREATE Milestone
+      .addCase(createMilestoneAsync.pending, (state) => {
+        // Optionally handle loading state for creation
       })
-      .addCase(updateMilestoneStatusAsync.fulfilled, (state, action) => {
-        const index = state.milestones.findIndex(m => m.id === action.payload.id);
+      .addCase(createMilestoneAsync.fulfilled, (state, action: PayloadAction<Milestone>) => {
+        state.items.push(action.payload); // Add the new milestone to the list
+      })
+      .addCase(createMilestoneAsync.rejected, (state, action) => {
+        state.error = action.payload as string; // Set error on failure
+      })
+
+      // UPDATE Milestone Status
+      .addCase(updateMilestoneStatusAsync.pending, (state) => {
+        // Optionally handle loading state for updates
+      })
+      .addCase(updateMilestoneStatusAsync.fulfilled, (state, action: PayloadAction<Milestone>) => {
+        const index = state.items.findIndex(item => item.id === action.payload.id);
         if (index !== -1) {
-          state.milestones[index] = action.payload;
+          state.items[index] = action.payload; // Replace the old milestone with the updated one
         }
       })
-      .addCase(submitMilestoneAsync.fulfilled, (state, action) => {
-        const index = state.milestones.findIndex(m => m.id === action.payload.id);
-        if (index !== -1) {
-          state.milestones[index] = action.payload;
-        }
+      .addCase(updateMilestoneStatusAsync.rejected, (state, action) => {
+        state.error = action.payload as string;
       });
-  },
+  }
 });
 
 export default milestonesSlice.reducer;

@@ -1,10 +1,11 @@
+// src/components/Auth/RegisterForm.tsx
 import React, { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { RootState } from '../../store';
-import { registerAsync, clearError } from '../../store/slices/authSlice';
+import { AuthState, registerAsync, clearError } from '../../store/slices/authSlice'; // FIXED: Import AuthState
 import {
   Avatar,
   Box,
@@ -36,9 +37,13 @@ interface RegisterFormData {
 const RegisterForm: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { isLoading, error } = useSelector((state: RootState) => state.auth);
+  // FIXED: Explicitly type the selector's return to AuthState
+  const { isLoading, error: reduxError } = useSelector((state: RootState) => state.auth as AuthState);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  // FIXED: Local error state for form-specific messages (e.g., password mismatch)
+  const [localError, setLocalError] = useState<string | null>(null);
+
 
   const {
     register,
@@ -55,7 +60,9 @@ const RegisterForm: React.FC = () => {
   const watchPassword = watch('password');
 
   const onSubmit = async (data: RegisterFormData) => {
+    setLocalError(null); // Clear local error on submit attempt
     if (data.password !== data.confirmPassword) {
+      setLocalError('Passwords do not match'); // Set local error for password mismatch
       return;
     }
 
@@ -63,14 +70,16 @@ const RegisterForm: React.FC = () => {
       const { confirmPassword, ...submitData } = data;
       await dispatch(registerAsync(submitData) as any).unwrap();
       localStorage.removeItem('token');
-      navigate('/login');
-    } catch (err) {
-      // Error is handled by the Redux slice
+      navigate('/verify-email', { state: { email: data.email } });
+    } catch (err: any) {
+      // Redux error will be set by the slice
+      console.error("Registration failed:", err);
     }
   };
 
   React.useEffect(() => {
     return () => {
+      // FIXED: clearError is correctly imported and used
       dispatch(clearError());
     };
   }, [dispatch]);
@@ -96,9 +105,10 @@ const RegisterForm: React.FC = () => {
 
         <Paper elevation={0} sx={{ mt: 3, p: 3, width: '100%' }}>
           <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
-            {error && (
+            {/* FIXED: Using combined error display */}
+            {(reduxError || localError) && (
               <Alert severity="error" sx={{ mb: 2 }}>
-                {error}
+                {reduxError || localError}
               </Alert>
             )}
 
@@ -196,8 +206,8 @@ const RegisterForm: React.FC = () => {
                   message: 'Password must be at least 8 characters',
                 },
                 pattern: {
-                  value: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d@$!%*?&]{8,}$/,
-                  message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
+                  value: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/,
+                  message: 'Password must contain uppercase, lowercase, number, and a special character',
                 },
               })}
             />
@@ -235,6 +245,7 @@ const RegisterForm: React.FC = () => {
               fullWidth
               variant="contained"
               color="primary"
+              // FIXED: isLoading now correctly comes from Redux state
               disabled={isLoading}
               sx={{ mt: 2 }}
             >

@@ -1,13 +1,13 @@
-import React from 'react';
-import { useSelector, useDispatch } from 'react-redux';
-import { Link, useLocation } from 'react-router-dom';
-import { 
-  Home, 
-  Search, 
-  Briefcase, 
-  MessageCircle, 
-  DollarSign, 
-  User, 
+import React from "react";
+import { useSelector, useDispatch } from "react-redux";
+import { Link, useLocation } from "react-router-dom";
+import {
+  Home,
+  Search,
+  Briefcase,
+  MessageCircle,
+  DollarSign,
+  User,
   Settings,
   FileText,
   Users,
@@ -15,38 +15,44 @@ import {
   Plus,
   Eye,
   X,
-} from 'lucide-react';
-import { RootState } from '../../store';
-import { setSidebarOpen } from '../../store/slices/uiSlice';
-import { clsx } from 'clsx';
+  UserCheck,
+  HelpCircle,
+} from "lucide-react";
+import { RootState } from "../../store";
+import { AuthState } from "../../store/slices/authSlice"; // FIXED: Import AuthState
+import { setSidebarOpen } from "../../store/slices/uiSlice";
+import { cn } from "../../lib/utils";
 
 const Sidebar: React.FC = () => {
   const dispatch = useDispatch();
   const location = useLocation();
-  const { user } = useSelector((state: RootState) => state.auth);
+  // FIXED: Explicitly type the selector's return to AuthState
+  const { user } = useSelector((state: RootState) => state.auth as AuthState);
   const { sidebarOpen } = useSelector((state: RootState) => state.ui);
 
   const navigation = [
-    { name: 'Dashboard', href: '/dashboard', icon: Home },
-    ...(user?.role === 'freelancer' ? [
-      { name: 'Browse Tasks', href: '/browse', icon: Search },
-      { name: 'My Bids', href: '/bids', icon: FileText },
-      { name: 'Active Projects', href: '/projects', icon: Briefcase },
-    ] : []),
-    ...(user?.role === 'client' ? [
-      { name: 'Post Task', href: '/post-task', icon: Plus },
-      { name: 'My Tasks', href: '/my-tasks', icon: Briefcase },
-      { name: 'Browse Freelancers', href: '/freelancers', icon: Users },
-    ] : []),
-    { name: 'Messages', href: '/messages', icon: MessageCircle },
-    { name: 'Payments', href: '/payments', icon: DollarSign },
-    { name: 'Profile', href: '/profile', icon: User },
-    ...(user?.role === 'admin' ? [
-      { name: 'User Management', href: '/admin/users', icon: Users },
-      { name: 'Task Management', href: '/admin/tasks', icon: Eye },
-      { name: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
-    ] : []),
-    { name: 'Settings', href: '/settings', icon: Settings },
+    { name: "Dashboard", href: "/dashboard", icon: Home },
+    ...(user?.role === "freelancer"
+      ? [
+          { name: "Browse Tasks", href: "/browse", icon: Search },
+          { name: "My Bids", href: "/my-bids", icon: FileText },
+          { name: "Active Projects", href: "/projects", icon: Briefcase },
+        ]
+      : []),
+    ...(user?.role === "client"
+      ? [
+          { name: "Post Task", href: "/post-task", icon: Plus },
+          { name: "My Tasks", href: "/my-tasks", icon: Briefcase },
+          { name: "Browse Freelancers", href: "/freelancers", icon: Users },
+        ]
+      : []),
+    { name: "Profile", href: "/profile", icon: User },
+    ...(user?.role === "admin"
+      ? [
+          { name: "User Management", href: "/admin/users", icon: UserCheck },
+          { name: "Task Management", href: "/admin/tasks", icon: Eye },
+        ]
+      : []),
   ];
 
   const closeSidebar = () => {
@@ -57,17 +63,19 @@ const Sidebar: React.FC = () => {
     <>
       {/* Mobile overlay */}
       {sidebarOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-40 lg:hidden bg-gray-600 bg-opacity-50"
           onClick={closeSidebar}
         />
       )}
 
       {/* Sidebar */}
-      <div className={clsx(
-        'fixed inset-y-0 left-0 z-50 w-64 bg-white shadow-lg transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:inset-0',
-        sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-      )}>
+      <div
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 w-64 bg-white shadow-lg transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:inset-0",
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        )}
+      >
         <div className="flex flex-col h-full">
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-gray-200 lg:hidden">
@@ -89,17 +97,19 @@ const Sidebar: React.FC = () => {
                   key={item.name}
                   to={item.href}
                   onClick={closeSidebar}
-                  className={clsx(
-                    'flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors',
+                  className={cn(
+                    "flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition-colors",
                     isActive
-                      ? 'bg-teal-50 text-teal-800 border-r-2 border-teal-700'
-                      : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+                      ? "bg-teal-50 text-teal-800 border-r-2 border-teal-700"
+                      : "text-gray-700 hover:bg-gray-100 hover:text-gray-900"
                   )}
                 >
-                  <item.icon className={clsx(
-                    'mr-3 h-5 w-5',
-                    isActive ? 'text-teal-700' : 'text-gray-400'
-                  )} />
+                  <item.icon
+                    className={cn(
+                      "mr-3 h-5 w-5",
+                      isActive ? "text-teal-700" : "text-gray-400"
+                    )}
+                  />
                   {item.name}
                 </Link>
               );
@@ -118,7 +128,8 @@ const Sidebar: React.FC = () => {
               ) : (
                 <div className="h-10 w-10 bg-teal-700 rounded-full flex items-center justify-center">
                   <span className="text-white text-sm font-medium">
-                    {user?.firstName?.[0]}{user?.lastName?.[0]}
+                    {user?.firstName?.[0]?.toUpperCase()}
+                    {user?.lastName?.[0]?.toUpperCase()}
                   </span>
                 </div>
               )}
@@ -126,9 +137,7 @@ const Sidebar: React.FC = () => {
                 <p className="text-sm font-medium text-gray-900 truncate">
                   {user?.firstName} {user?.lastName}
                 </p>
-                <p className="text-xs text-gray-500 capitalize">
-                  {user?.role}
-                </p>
+                <p className="text-xs text-gray-500 capitalize">{user?.role}</p>
               </div>
             </div>
           </div>

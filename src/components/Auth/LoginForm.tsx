@@ -1,10 +1,11 @@
+// src/components/Auth/LoginForm.tsx
 import React, { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { RootState } from '../../store';
-import { loginAsync, clearError } from '../../store/slices/authSlice';
+import { AuthState, loginAsync, clearError } from '../../store/slices/authSlice'; // FIXED: Import AuthState
 import {
   Avatar,
   Box,
@@ -30,7 +31,8 @@ interface LoginFormData {
 const LoginForm: React.FC = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { isLoading, error } = useSelector((state: RootState) => state.auth);
+  // FIXED: Explicitly type the selector's return to AuthState
+  const { isLoading, error } = useSelector((state: RootState) => state.auth as AuthState);
   const [showPassword, setShowPassword] = useState(false);
 
   const {
@@ -43,13 +45,14 @@ const LoginForm: React.FC = () => {
     try {
       await dispatch(loginAsync(data) as any).unwrap();
       navigate('/dashboard');
-    } catch (err) {
-      // Error is handled by the Redux slice
+    } catch (err: any) {
+      console.error("Login failed:", err);
     }
   };
 
   React.useEffect(() => {
     return () => {
+      // FIXED: clearError is correctly imported and used
       dispatch(clearError());
     };
   }, [dispatch]);
@@ -75,6 +78,7 @@ const LoginForm: React.FC = () => {
 
         <Paper elevation={0} sx={{ mt: 3, p: 3, width: '100%' }}>
           <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate>
+            {/* FIXED: 'error' now correctly comes from Redux state */}
             {error && (
               <Alert severity="error" sx={{ mb: 2 }}>
                 {error}
@@ -147,6 +151,7 @@ const LoginForm: React.FC = () => {
               fullWidth
               variant="contained"
               color="primary"
+              // FIXED: isLoading now correctly comes from Redux state
               disabled={isLoading}
               sx={{ mt: 3, mb: 2 }}
             >

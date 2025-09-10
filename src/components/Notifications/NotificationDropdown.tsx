@@ -165,7 +165,7 @@ const NotificationDropdown: React.FC<Props> = ({ onClose }) => {
                       </p>
                       <p className="text-xs text-gray-400 mt-1 flex items-center">
                         <Clock className="h-3 w-3 mr-1" />
-                        {formatDistanceToNow(notification.createdAt, { addSuffix: true })}
+                        {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
                       </p>
                     </div>
                   </div>

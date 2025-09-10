@@ -1,10 +1,10 @@
+// src/store/slices/authSlice.ts
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { User } from '../../types';
+import { User, RegisterApiPayload } from '../../types'; // Import RegisterApiPayload
 import * as authAPI from '../../services/authAPI';
 
-interface AuthState {
+export interface AuthState {
   user: User | null;
-  token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
@@ -12,46 +12,45 @@ interface AuthState {
 
 const initialState: AuthState = {
   user: null,
-  token: localStorage.getItem('token'),
-  isAuthenticated: !!localStorage.getItem('token'),
+  isAuthenticated: localStorage.getItem('token') ? true : false,
   isLoading: false,
-  error: null,
+  error: null
 };
 
 export const loginAsync = createAsyncThunk(
   'auth/login',
-  async (credentials: { email: string; password: string }) => {
-    const response = await authAPI.login(credentials);
-    localStorage.setItem('token', response.token);
-    return response;
+  async (credentials: { email: string; password: string }, { rejectWithValue }) => {
+    try {
+      const { user } = await authAPI.login(credentials);
+      return user;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || error.message);
+    }
   }
 );
 
+// FIXED: Use RegisterApiPayload for the userData type
 export const registerAsync = createAsyncThunk(
   'auth/register',
-  async (userData: {
-    email: string;
-    password: string;
-    firstName: string;
-    lastName: string;
-    role: 'client' | 'freelancer';
-  }) => {
-    const response = await authAPI.register(userData);
-    return response;
+  async (userData: RegisterApiPayload, { rejectWithValue }) => {
+    try {
+      const { user } = await authAPI.register(userData);
+      return user;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || error.message);
+    }
   }
 );
 
 export const getCurrentUserAsync = createAsyncThunk(
   'auth/getCurrentUser',
-  async () => {
-    return await authAPI.getCurrentUser();
-  }
-);
-
-export const updateProfileAsync = createAsyncThunk(
-  'auth/updateProfile',
-  async (profileData: Partial<User>) => {
-    return await authAPI.updateProfile(profileData);
+  async (_, { rejectWithValue }) => {
+    try {
+      return await authAPI.getCurrentUser();
+    } catch (error: any) {
+      localStorage.removeItem('token');
+      return rejectWithValue(error.response?.data?.message || error.message);
+    }
   }
 );
 
@@ -61,18 +60,13 @@ const authSlice = createSlice({
   reducers: {
     logout: (state) => {
       state.user = null;
-      state.token = null;
       state.isAuthenticated = false;
       localStorage.removeItem('token');
+      state.error = null;
     },
     clearError: (state) => {
       state.error = null;
-    },
-    updateUser: (state, action: PayloadAction<Partial<User>>) => {
-      if (state.user) {
-        state.user = { ...state.user, ...action.payload };
-      }
-    },
+    }
   },
   extraReducers: (builder) => {
     builder
@@ -82,37 +76,52 @@ const authSlice = createSlice({
       })
       .addCase(loginAsync.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.user = action.payload.user;
-        state.token = action.payload.token;
         state.isAuthenticated = true;
+        state.user = action.payload;
+        state.error = null;
       })
       .addCase(loginAsync.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || 'Login failed';
+        state.isAuthenticated = false;
+        state.user = null;
+        state.error = action.payload as string;
       })
       .addCase(registerAsync.pending, (state) => {
         state.isLoading = true;
         state.error = null;
       })
-      .addCase(registerAsync.fulfilled, (state, action) => {
+      // FIXED: Renamed 'action' to '_action' to mark as intentionally unused
+      .addCase(registerAsync.fulfilled, (state, _action) => {
         state.isLoading = false;
-        // Registration succeeds but we do NOT authenticate automatically
-        state.user = null;
-        state.token = null;
-        state.isAuthenticated = false;
+        state.error = null;
       })
       .addCase(registerAsync.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || 'Registration failed';
+        state.isAuthenticated = false;
+        state.user = null;
+        state.error = action.payload as string;
+      })
+      .addCase(getCurrentUserAsync.pending, (state) => {
+        state.isLoading = true;
+        state.error = null;
       })
       .addCase(getCurrentUserAsync.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.isAuthenticated = true;
         state.user = action.payload;
+        state.error = null;
       })
-      .addCase(updateProfileAsync.fulfilled, (state, action) => {
-        state.user = action.payload;
+      .addCase(getCurrentUserAsync.rejected, (state, action) => {
+        state.isLoading = false;
+        state.isAuthenticated = false;
+        state.user = null;
+        state.error = action.payload as string;
+        localStorage.removeItem('token');
       });
-  },
+  }
 });
 
-export const { logout, clearError, updateUser } = authSlice.actions;
-export default authSlice.reducer;
+// FIXED: Exporting authReducer explicitly as the default export
+const authReducer = authSlice.reducer;
+export const { logout, clearError } = authSlice.actions;
+export default authReducer;

@@ -1,15 +1,19 @@
+// frontend/src/components/Layout/Layout.tsx
 import React, { useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { Outlet } from 'react-router-dom';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import { RootState } from '../../store';
-import { fetchNotificationsAsync } from '../../store/slices/notificationsSlice';
-import { getCurrentUserAsync } from '../../store/slices/authSlice';
+import { AuthState, getCurrentUserAsync } from '../../store/slices/authSlice';
+// Import the new action and the socket service
+import { addNotification, fetchNotificationsAsync } from '../../store/slices/notificationsSlice';
+import { socketService } from '../../socket';
+import { Notification } from '../../types';
 
 const Layout: React.FC = () => {
   const dispatch = useDispatch();
-  const { isAuthenticated, user } = useSelector((state: RootState) => state.auth);
+  const { isAuthenticated, user } = useSelector((state: RootState) => state.auth as AuthState);
 
   useEffect(() => {
     if (isAuthenticated && !user) {
@@ -18,17 +22,31 @@ const Layout: React.FC = () => {
   }, [dispatch, isAuthenticated, user]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    const token = localStorage.getItem('token');
+    if (isAuthenticated && token) {
+      // --- REAL-TIME LOGIC ---
+      // 1. Connect to the socket server
+      socketService.connect(token);
+
+      // 2. Fetch initial historical notifications once
       dispatch(fetchNotificationsAsync() as any);
       
-      // Set up periodic notification fetching
-      const interval = setInterval(() => {
-        dispatch(fetchNotificationsAsync() as any);
-      }, 30000); // Every 30 seconds
+      // 3. Set up the listener for new notifications
+      socketService.on('new_notification', (notification: Notification) => {
+        console.log('Received new notification:', notification);
+        // Dispatch the action to add the notification to the Redux store
+        dispatch(addNotification(notification));
+        // You can also trigger a browser notification or a toast message here
+      });
 
-      return () => clearInterval(interval);
+      // --- CLEANUP ---
+      // This function will run when the component unmounts (e.g., on logout)
+      return () => {
+        console.log('Disconnecting socket...');
+        socketService.disconnect();
+      };
     }
-  }, [dispatch, isAuthenticated]);
+  }, [dispatch, isAuthenticated]); // This effect runs only when authentication status changes
 
   if (!isAuthenticated) {
     return (

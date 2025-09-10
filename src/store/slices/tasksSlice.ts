@@ -1,75 +1,56 @@
-import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
-import { Task, SearchFilters } from '../../types';
+// frontend/src/store/slices/tasksSlice.ts
+import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import * as tasksAPI from '../../services/tasksAPI';
+import { SearchFilters, Task } from '../../types';
 
 interface TasksState {
   tasks: Task[];
-  currentTask: Task | null;
   isLoading: boolean;
   error: string | null;
-  pagination: {
-    currentPage: number;
-    totalPages: number;
-    totalItems: number;
-  };
-  filters: SearchFilters;
+  currentPage: number;
+  totalPages: number;
 }
 
 const initialState: TasksState = {
   tasks: [],
-  currentTask: null,
   isLoading: false,
   error: null,
-  pagination: {
-    currentPage: 1,
-    totalPages: 1,
-    totalItems: 0,
-  },
-  filters: {},
+  currentPage: 1,
+  totalPages: 1,
 };
+
+interface FetchTasksParams {
+  page: number;
+  filters?: SearchFilters;
+}
 
 export const fetchTasksAsync = createAsyncThunk(
   'tasks/fetchTasks',
-  async (params: { page?: number; filters?: SearchFilters }) => {
-    return await tasksAPI.getTasks(params.page, params.filters);
+  async ({ page, filters }: FetchTasksParams, { rejectWithValue }) => {
+    try {
+      const response = await tasksAPI.getTasks(page, filters);
+      return response;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to fetch tasks');
+    }
   }
 );
 
-export const createTaskAsync = createAsyncThunk(
-  'tasks/createTask',
-  async (taskData: Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'clientId'>) => {
-    return await tasksAPI.createTask(taskData);
-  }
-);
-
-export const updateTaskAsync = createAsyncThunk(
-  'tasks/updateTask',
-  async ({ id, data }: { id: string; data: Partial<Task> }) => {
-    return await tasksAPI.updateTask(id, data);
-  }
-);
-
-export const getTaskByIdAsync = createAsyncThunk(
-  'tasks/getTaskById',
-  async (id: string) => {
-    return await tasksAPI.getTaskById(id);
+export const fetchMyTasksAsync = createAsyncThunk(
+  'tasks/fetchMyTasks',
+  async (_, { rejectWithValue }) => {
+    try {
+      return await tasksAPI.getMyTasks();
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to fetch my tasks');
+    }
   }
 );
 
 const tasksSlice = createSlice({
   name: 'tasks',
   initialState,
-  reducers: {
-    clearCurrentTask: (state) => {
-      state.currentTask = null;
-    },
-    setFilters: (state, action: PayloadAction<SearchFilters>) => {
-      state.filters = action.payload;
-    },
-    clearFilters: (state) => {
-      state.filters = {};
-    },
-  },
+  reducers: {},
   extraReducers: (builder) => {
     builder
       .addCase(fetchTasksAsync.pending, (state) => {
@@ -78,30 +59,39 @@ const tasksSlice = createSlice({
       })
       .addCase(fetchTasksAsync.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.tasks = action.payload.tasks;
-        state.pagination = action.payload.pagination;
+        // FIXED: Add a check to ensure payload and its properties exist before assignment
+        if (action.payload && action.payload.data && action.payload.pagination) {
+          state.tasks = action.payload.data;
+          state.currentPage = action.payload.pagination.currentPage;
+          state.totalPages = action.payload.pagination.totalPages;
+        } else {
+          // Handle cases where the payload might be malformed, though less likely now
+          state.tasks = [];
+          state.currentPage = 1;
+          state.totalPages = 1;
+        }
       })
       .addCase(fetchTasksAsync.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to fetch tasks';
+        state.error = action.payload as string || 'Failed to fetch tasks';
+        // Reset state on failure
+        state.tasks = [];
+        state.totalPages = 1;
+        state.currentPage = 1;
       })
-      .addCase(createTaskAsync.fulfilled, (state, action) => {
-        state.tasks.unshift(action.payload);
+      .addCase(fetchMyTasksAsync.pending, (state) => {
+        state.isLoading = true;
+        state.error = null;
       })
-      .addCase(getTaskByIdAsync.fulfilled, (state, action) => {
-        state.currentTask = action.payload;
+      .addCase(fetchMyTasksAsync.fulfilled, (state, action) => {
+        state.isLoading = false;
+        state.tasks = action.payload;
       })
-      .addCase(updateTaskAsync.fulfilled, (state, action) => {
-        const index = state.tasks.findIndex(task => task.id === action.payload.id);
-        if (index !== -1) {
-          state.tasks[index] = action.payload;
-        }
-        if (state.currentTask?.id === action.payload.id) {
-          state.currentTask = action.payload;
-        }
+      .addCase(fetchMyTasksAsync.rejected, (state, action) => {
+        state.isLoading = false;
+        state.error = action.payload as string || 'Failed to fetch my tasks';
       });
   },
 });
 
-export const { clearCurrentTask, setFilters, clearFilters } = tasksSlice.actions;
 export default tasksSlice.reducer;

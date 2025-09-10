@@ -1,9 +1,10 @@
+// src/store/slices/messagesSlice.ts
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { Message } from '../../types';
 import * as messagesAPI from '../../services/messagesAPI';
 
 interface MessagesState {
-  messages: { [taskId: string]: Message[] };
+  messages: { [conversationId: string]: Message[] };
   isLoading: boolean;
   error: string | null;
 }
@@ -14,25 +15,39 @@ const initialState: MessagesState = {
   error: null,
 };
 
-export const fetchTaskMessagesAsync = createAsyncThunk(
-  'messages/fetchTaskMessages',
-  async (taskId: string) => {
-    const messages = await messagesAPI.getTaskMessages(taskId);
-    return { taskId, messages };
+export const fetchConversationMessagesAsync = createAsyncThunk(
+  'messages/fetchConversationMessages',
+  async (conversationId: string, { rejectWithValue }) => {
+    try {
+      const messages = await messagesAPI.getConversationMessages(conversationId);
+      return { conversationId, messages };
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to fetch messages');
+    }
   }
 );
 
 export const sendMessageAsync = createAsyncThunk(
   'messages/sendMessage',
-  async (messageData: Omit<Message, 'id' | 'timestamp' | 'isRead'>) => {
-    return await messagesAPI.sendMessage(messageData);
+  async (messageData: Omit<Message, 'id' | 'timestamp' | 'isRead' | 'sender'>, { rejectWithValue }) => {
+    try {
+      const newMessage = await messagesAPI.sendMessage(messageData);
+      return newMessage;
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to send message');
+    }
   }
 );
 
 export const markMessagesAsReadAsync = createAsyncThunk(
   'messages/markAsRead',
-  async ({ taskId, userId }: { taskId: string; userId: string }) => {
-    return await messagesAPI.markMessagesAsRead(taskId, userId);
+  async ({ conversationId, userId }: { conversationId: string; userId: string }, { rejectWithValue }) => {
+    try {
+      await messagesAPI.markMessagesAsRead(conversationId, userId);
+      return { conversationId, userId };
+    } catch (error: any) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to mark messages as read');
+    }
   }
 );
 
@@ -41,16 +56,18 @@ const messagesSlice = createSlice({
   initialState,
   reducers: {
     addMessage: (state, action: PayloadAction<Message>) => {
-      const taskId = action.payload.taskId;
-      if (!state.messages[taskId]) {
-        state.messages[taskId] = [];
+      const conversationId = action.payload.conversationId;
+      if (conversationId) {
+        if (!state.messages[conversationId]) {
+          state.messages[conversationId] = [];
+        }
+        state.messages[conversationId].push(action.payload);
       }
-      state.messages[taskId].push(action.payload);
     },
-    updateMessageStatus: (state, action: PayloadAction<{ taskId: string; messageId: string; isRead: boolean }>) => {
-      const { taskId, messageId, isRead } = action.payload;
-      if (state.messages[taskId]) {
-        const message = state.messages[taskId].find(m => m.id === messageId);
+    updateMessageStatus: (state, action: PayloadAction<{ conversationId: string; messageId: string; isRead: boolean }>) => {
+      const { conversationId, messageId, isRead } = action.payload;
+      if (state.messages[conversationId]) {
+        const message = state.messages[conversationId].find(m => m.id === messageId);
         if (message) {
           message.isRead = isRead;
         }
@@ -59,24 +76,26 @@ const messagesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchTaskMessagesAsync.pending, (state) => {
+      .addCase(fetchConversationMessagesAsync.pending, (state) => {
         state.isLoading = true;
         state.error = null;
       })
-      .addCase(fetchTaskMessagesAsync.fulfilled, (state, action) => {
+      .addCase(fetchConversationMessagesAsync.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.messages[action.payload.taskId] = action.payload.messages;
+        state.messages[action.payload.conversationId] = action.payload.messages;
       })
-      .addCase(fetchTaskMessagesAsync.rejected, (state, action) => {
+      .addCase(fetchConversationMessagesAsync.rejected, (state, action) => {
         state.isLoading = false;
-        state.error = action.error.message || 'Failed to fetch messages';
+        state.error = action.payload as string || 'Failed to fetch messages';
       })
       .addCase(sendMessageAsync.fulfilled, (state, action) => {
-        const taskId = action.payload.taskId;
-        if (!state.messages[taskId]) {
-          state.messages[taskId] = [];
+        const conversationId = action.payload.conversationId;
+        if (conversationId) {
+          if (!state.messages[conversationId]) {
+            state.messages[conversationId] = [];
+          }
+          state.messages[conversationId].push(action.payload);
         }
-        state.messages[taskId].push(action.payload);
       });
   },
 });

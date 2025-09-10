@@ -1,34 +1,60 @@
-import React from 'react';
+// src/components/Dashboard/DashboardStats.tsx
+import React, { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { 
-  DollarSign, 
-  Briefcase, 
-  Clock, 
-  Star, 
-  TrendingUp,
+import {
+  DollarSign,
+  Briefcase,
+  Clock,
+  Star,
   Users,
-  Eye,
   MessageCircle,
 } from 'lucide-react';
 import { RootState } from '../../store';
+import { getDashboardStats } from '../../services/dashboardAPI';
+import { CircularProgress, Alert, Box, Typography } from '@mui/material';
+import { DashboardStats as DashboardStatsType } from '../../types'; // Import the type
 
 const DashboardStats: React.FC = () => {
   const { user } = useSelector((state: RootState) => state.auth);
+  const [stats, setStats] = useState<DashboardStatsType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const getStatsForRole = () => {
+  useEffect(() => {
+    const fetchStats = async () => {
+      if (user) {
+        setLoading(true);
+        try {
+          // This API call assumes a generic endpoint for all roles which figures out context based on token
+          const fetchedStats = await getDashboardStats();
+          setStats(fetchedStats);
+        } catch (err: any) {
+          setError(err?.response?.data?.message || 'Failed to fetch dashboard stats.');
+          console.error('Error fetching dashboard stats:', err);
+        } finally {
+          setLoading(false);
+        }
+      }
+    };
+    fetchStats();
+  }, [user]);
+
+  const getStatsData = () => {
+    if (!stats) return [];
+
     if (user?.role === 'client') {
       return [
         {
           name: 'Total Spent',
-          value: `$${user.totalSpent?.toLocaleString() || 0}`,
+          value: `$${stats.totalSpent?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}`,
           icon: DollarSign,
           color: 'bg-green-500',
-          change: '+12%',
+          change: '+12%', // This would come from real data
           changeType: 'positive' as const,
         },
         {
           name: 'Active Projects',
-          value: '3',
+          value: stats.activeTasks?.toString() || '0',
           icon: Briefcase,
           color: 'bg-blue-500',
           change: '+2',
@@ -36,7 +62,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Completed Projects',
-          value: user.completedProjects?.toString() || '0',
+          value: stats.completedTasks?.toString() || '0',
           icon: Clock,
           color: 'bg-purple-500',
           change: '+5',
@@ -44,7 +70,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Average Rating',
-          value: user.rating?.toFixed(1) || '0.0',
+          value: stats.rating?.toFixed(1) || '0.0',
           icon: Star,
           color: 'bg-yellow-500',
           change: '+0.2',
@@ -57,7 +83,7 @@ const DashboardStats: React.FC = () => {
       return [
         {
           name: 'Total Earnings',
-          value: `$${user.totalEarnings?.toLocaleString() || 0}`,
+          value: `$${stats.totalEarnings?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}`,
           icon: DollarSign,
           color: 'bg-green-500',
           change: '+18%',
@@ -65,7 +91,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Active Projects',
-          value: '2',
+          value: stats.activeTasks?.toString() || '0',
           icon: Briefcase,
           color: 'bg-blue-500',
           change: '+1',
@@ -73,7 +99,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Completed Projects',
-          value: user.completedProjects?.toString() || '0',
+          value: stats.completedTasks?.toString() || '0',
           icon: Clock,
           color: 'bg-purple-500',
           change: '+3',
@@ -81,7 +107,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Rating',
-          value: user.rating?.toFixed(1) || '0.0',
+          value: stats.rating?.toFixed(1) || '0.0',
           icon: Star,
           color: 'bg-yellow-500',
           change: '+0.1',
@@ -94,7 +120,7 @@ const DashboardStats: React.FC = () => {
       return [
         {
           name: 'Total Users',
-          value: '1,234',
+          value: stats.totalTasks?.toString() || '0', // Using totalTasks as a placeholder for total users
           icon: Users,
           color: 'bg-blue-500',
           change: '+5%',
@@ -102,7 +128,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Active Projects',
-          value: '89',
+          value: stats.activeTasks?.toString() || '0',
           icon: Briefcase,
           color: 'bg-green-500',
           change: '+12%',
@@ -110,7 +136,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Platform Revenue',
-          value: '$24,567',
+          value: `$${stats.totalEarnings?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) || '0.00'}`, // Using totalEarnings as placeholder for platform revenue
           icon: DollarSign,
           color: 'bg-purple-500',
           change: '+8%',
@@ -118,7 +144,7 @@ const DashboardStats: React.FC = () => {
         },
         {
           name: 'Support Tickets',
-          value: '23',
+          value: '23', // Placeholder
           icon: MessageCircle,
           color: 'bg-orange-500',
           change: '-15%',
@@ -130,11 +156,15 @@ const DashboardStats: React.FC = () => {
     return [];
   };
 
-  const stats = getStatsForRole();
+  const dashboardItems = getStatsData();
+
+  if (loading) return <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}><CircularProgress /></Box>;
+  if (error) return <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>;
+  if (!user) return <Alert severity="info" sx={{ mt: 2 }}>Please log in to see your dashboard stats.</Alert>;
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-      {stats.map((stat) => (
+      {dashboardItems.map((stat) => (
         <div key={stat.name} className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <div className="flex items-center">
             <div className={`${stat.color} rounded-lg p-3`}>
@@ -147,8 +177,8 @@ const DashboardStats: React.FC = () => {
                 {stat.change && (
                   <span
                     className={`ml-2 text-sm font-medium ${
-                      stat.changeType === 'positive' 
-                        ? 'text-green-600' 
+                      stat.changeType === 'positive'
+                        ? 'text-green-600'
                         : 'text-red-600'
                     }`}
                   >
