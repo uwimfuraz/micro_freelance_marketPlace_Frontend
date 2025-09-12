@@ -28,4 +28,4 @@ export const getFreelancers = async (params: GetFreelancersParams): Promise<Free
     },
   });
   return data;
-};
+};``
